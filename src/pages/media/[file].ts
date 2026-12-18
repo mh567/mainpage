@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import type { APIRoute, GetStaticPaths } from 'astro';
 import { getCollection } from 'astro:content';
+import { publishedMedia } from '../../lib/published-media';
 import sharp from 'sharp';
 import { isHeic, NOTE_MEDIA_SOURCE } from '../../lib/note-media';
 import { noteMediaForBuild } from '../../lib/note-media-build';
@@ -67,9 +68,14 @@ const imageTypes: Record<string, string> = {
   svg: 'image/svg+xml',
 };
 
-export const GET: APIRoute = async ({ props }) => {
+export const GET: APIRoute = async ({ props, params }) => {
   const media = props as MediaFile;
   try {
+    const native = media.format === 'mp4' || media.format === 'jpeg' ||
+      (media.format === 'webp' && isHeic(media.source));
+    if (process.env.MEDIA_BUILD && native && !media.draftOnly) {
+      return await publishedMedia(params.file!, media.source, () => renderMedia(media));
+    }
     return await renderMedia(media);
   } catch (error) {
     if (!media.draftOnly) throw error;

@@ -87,7 +87,7 @@ token 只存在当前浏览器里（`localStorage`，键名 `emolu.admin.token`�
 - 排序会一次性提交所有改动的文件，几个项目换位置只产生一个 commit
 - 草稿自动保存在本地，关掉页面再回来还在
 - 浏览器能解码的大图会在上传时尝试压缩。HEIC 在发布时转为 JPEG。
-- 支持内嵌视频的 Android Motion Photo 和使用 OpenHarmony 尾部格式的 HEIC 或 JPEG 文件。Apple Live Photo 导出未修改的原片后，可同时上传同名的图片和 MOV。短帖显示缩略图，点击可放大或播放。发布构建在 macOS 上使用自带的转换工具。
+- 支持内嵌视频的 Android Motion Photo 和使用 OpenHarmony 尾部格式的 HEIC 或 JPEG 文件。Apple Live Photo 导出未修改的原片后，可同时上传同名的图片和 MOV。短帖显示缩略图，点击可放大或播放。发布优先在 Ubuntu 上构建。对已发布的 HEIC、HEIF 和实况照片，构建时核对原件和产物的 SHA-256 后复用线上文件。新增、变更或无法复用的媒体由 macOS 原生工具转换。
 - 提交后状态栏会盯着这次提交对应的 Actions 运行，构建完成才提示「已上线」，失败则给 Actions 链接
 
 ## 内容怎么写
@@ -162,6 +162,7 @@ date / content(正文) / images[] / tags
 - 站点地址：`https://emolu.cn`
 - 构建产物：`dist/`
 - 工作流：`.github/workflows/deploy.yml`（push 到 `main` 自动构建并发布）
+- 发布构建在 `dist/media/` 生成对应的 `.sha256` 文件，记录转换版本、原件和产物摘要。转换参数改变时同步更新 `src/lib/published-media.ts` 中的版本号。本地普通构建仍使用 macOS 原生转换。
 - `public/CNAME` 内容为 `emolu.cn`，构建后会出现在 `dist/CNAME`
 
 ### 一次性设置

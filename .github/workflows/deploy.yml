@@ -16,9 +16,10 @@ concurrency:
 
 jobs:
   build:
-    # Use the native HEIC and H.264 converters for note attachments.
-    runs-on: macos-26
-    steps:
+    runs-on: ubuntu-latest
+    outputs:
+      native: ${{ steps.render.outputs.native }}
+    steps: &build_steps
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -32,18 +33,41 @@ jobs:
         run: npm ci
 
       - name: Build
-        run: npm run build
+        id: render
+        shell: bash
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            if ! MEDIA_BUILD=linux npm run build; then
+              [[ -s .needs-macos ]] || exit 1
+              echo "::notice::Native conversion required for $(cat .needs-macos)"
+              echo "native=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            MEDIA_BUILD=macos npm run build
+          fi
 
       - name: Setup Pages
+        if: steps.render.outputs.native != 'true'
         uses: actions/configure-pages@v5
 
       - name: Upload artifact
+        if: steps.render.outputs.native != 'true'
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
 
-  deploy:
+  convert:
     needs: build
+    if: needs.build.outputs.native == 'true'
+    runs-on: macos-26
+    steps: *build_steps
+
+  deploy:
+    needs: [build, convert]
+    if: >-
+      ${{ !cancelled() && needs.build.result == 'success' &&
+      ((needs.build.outputs.native != 'true' && needs.convert.result == 'skipped') ||
+       needs.convert.result == 'success') }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
