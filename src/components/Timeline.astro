@@ -14,8 +14,8 @@ const { notes } = Astro.props;
     <p class="count">还没有短帖。</p>
   ) : (
     <div class="timeline">
-      {notes.map((note) => (
-        <NoteItem note={note} />
+      {notes.map((note, index) => (
+        <NoteItem note={note} eager={index === 0} />
       ))}
     </div>
   )

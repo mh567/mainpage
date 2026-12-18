@@ -12,12 +12,13 @@ import { noteMediaForBuild } from '../lib/note-media-build';
  */
 interface Props {
   images: string[];
+  eager?: boolean;
   alt?: string;
   linkTo?: string;
   max?: number;
 }
 
-const { images, alt = '', linkTo, max } = Astro.props;
+const { images, eager, alt = '', linkTo, max } = Astro.props;
 const total = images.length;
 const shown = max && total > max ? images.slice(0, max) : images;
 const overflow = max && total > max ? total - max : 0;
@@ -31,17 +32,25 @@ const layout =
 {
   count > 0 && (
     <div class="media" data-layout={layout} data-count={count}>
-      {items.map(({ image, motion, thumbnail }, index) => {
+      {items.map(({ image, motion, thumbnail, info }, index) => {
         const img = (
-          <img src={thumbnail ?? image} alt={alt} loading="lazy" decoding="async" />
+          <img src={thumbnail ?? image} alt={alt} width={info?.width} height={info?.height} loading={eager && index === 0 ? 'eager' : 'lazy'} decoding="async" />
         );
         return (
-          <figure class="media-cell">
+          <figure
+            class="media-cell"
+            style={count === 1 && info ? {
+              '--photo-ratio': info.width / info.height,
+              '--photo-width': info.width + 'px',
+            } : undefined}
+          >
             {linkTo ? <a href={linkTo}>{img}</a> : (
               <a
                 href={image}
                 data-media-preview
                 data-motion={motion}
+                data-small={info?.previews[0] && '/media/' + info.previews[0].file}
+                data-large={info?.previews[1] && '/media/' + info.previews[1].file}
                 aria-label={motion ? '查看实况照片 ' + (index + 1) : '放大图片 ' + (index + 1)}
               >
                 {img}

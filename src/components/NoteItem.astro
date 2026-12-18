@@ -6,6 +6,7 @@ import MediaGrid from './MediaGrid.astro';
 import NoteLink from './NoteLink.astro';
 
 interface Props {
+  eager?: boolean;
   note: CollectionEntry<'notes'>;
 }
 
@@ -31,7 +32,7 @@ const dateFmt = new Intl.DateTimeFormat("zh-CN", {
   <div class="note-body">
     <Content />
 
-    <MediaGrid images={data.images} />
+    <MediaGrid images={data.images} eager={Astro.props.eager} />
 
     <NoteLink href={data.link} />
 

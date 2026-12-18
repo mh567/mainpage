@@ -1,4 +1,6 @@
 ---
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { getCollection } from 'astro:content';
 import Base from '../layouts/Base.astro';
 import MediaPreview from '../components/MediaPreview.astro';
@@ -13,57 +15,97 @@ const projects = (await getCollection('projects')).sort(
 );
 
 const notes = await getPublishedNotes();
+async function version(file: string) {
+  return createHash('sha256').update(await readFile('public/' + file)).digest('hex').slice(0, 12);
+}
+const cover = '/space-cover.svg?v=' + await version('space-cover.svg');
+const avatar = '/avatar.webp?v=' + await version('avatar.png');
 
 ---
 
 <Base title="个人主页" description="项目与短帖。">
-  <main class="stage">
-    <section class="glass panel" id="short-notes" aria-label="动态">
-      <header class="panel-head">
-        <img
-          class="avatar-img"
-          src="/avatar.png"
-          alt=""
-          width="40"
-          height="40"
-        />
-        <div class="panel-id">
-          <h1 class="panel-name">harris</h1>
-          <p class="panel-sig">这是一个签名</p>
-        </div>
-        <a class="cta" href="/rss.xml">订阅</a>
-      </header>
-
-      <div class="panel-rule" aria-hidden="true"></div>
-
-      <div class="feed" tabindex="0">
-        <Timeline notes={notes.slice(0, NOTES_PER_PAGE)} />
+  <main class="stage space">
+    <a class="skip-feed" href="#short-notes">跳到动态</a>
+    <header class="panel-head">
+      <img class="cover" src={cover} alt="" fetchpriority="high" width="1200" height="320" />
+      <img
+        class="avatar-img"
+        src={avatar}
+        alt=""
+        width="80"
+        height="80"
+      />
+      <div class="panel-id">
+        <h1 class="panel-name">harris</h1>
+        <p class="panel-sig">这是一个签名</p>
       </div>
-      {notes.length > NOTES_PER_PAGE && (
-        <nav class="notes-pagination" aria-label="短帖分页">
-          <a href="/archive/notes/2/" rel="next">更早的短帖</a>
-        </nav>
-      )}
-    </section>
+      <a class="subscribe" href="/rss.xml">
+        <svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+          <circle cx="4" cy="16" r="2" fill="currentColor"/>
+          <path d="M3 9a8 8 0 0 1 8 8M3 3a14 14 0 0 1 14 14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        </svg>
+        订阅
+      </a>
+    </header>
 
-    <section class="projects" aria-label="项目">
-      <div class="projects-head">
-        <p class="label">项目</p>
-        <span class="count">{projects.length}</span>
-      </div>
-
-      {
-        projects.length > 0 ? (
-          <div class="tiles">
-            {projects.map((project) => (
-              <ProjectTile project={project} />
-            ))}
+    <div class="space-content">
+      {projects.length > 0 && (
+        <aside class="projects" aria-labelledby="project-heading">
+          <div class="project-heading">
+            <h2 id="project-heading" tabindex="-1">我的项目</h2>
+            {projects.length > 6 && (
+              <button hidden aria-controls="project-list" aria-expanded="false">查看全部（{projects.length}）</button>
+            )}
           </div>
-        ) : (
-          <p class="label">还没有项目。</p>
-        )
-      }
-    </section>
+          <div class="tiles" id="project-list">
+            {projects.map((project) => <ProjectTile project={project} />)}
+          </div>
+        </aside>
+      )}
+      <section class="panel" id="short-notes" tabindex="-1" aria-label="动态">
+        <div class="feed">
+          <h2 class="feed-title">我的动态 <span>{notes.length}</span></h2>
+          <Timeline notes={notes.slice(0, NOTES_PER_PAGE)} />
+        </div>
+        {notes.length > NOTES_PER_PAGE && (
+          <nav class="notes-pagination" aria-label="短帖分页" data-more-notes>
+            <a href="/archive/notes/2/" rel="next">加载更早的动态</a>
+            <span role="status"></span>
+          </nav>
+        )}
+      </section>
+
+    </div>
+    {projects.length > 0 && <a class="back-projects" hidden href="#project-heading">↑ 回到项目</a>}
   </main>
   <MediaPreview />
 </Base>
+
+<script>
+  import '../scripts/note-feed';
+
+  const projects = document.querySelector<HTMLElement>('.projects');
+  if (projects) {
+    const button = projects.querySelector('button');
+    if (button) {
+      const label = button.textContent;
+      button.hidden = false;
+      button.addEventListener('click', () => {
+        const open = button.getAttribute('aria-expanded') !== 'true';
+        button.setAttribute('aria-expanded', String(open));
+        button.textContent = open ? '收起' : label;
+      });
+    }
+    const fit = () => projects.classList.toggle('fits', projects.offsetHeight + 40 <= innerHeight);
+    if ('ResizeObserver' in window) new ResizeObserver(fit).observe(projects);
+    window.addEventListener('resize', fit);
+    fit();
+    const back = document.querySelector<HTMLAnchorElement>('.back-projects')!;
+    let last = scrollY;
+    window.addEventListener('scroll', () => {
+      if (Math.abs(scrollY - last) < 8) return;
+      back.hidden = scrollY < innerHeight || scrollY > last;
+      last = scrollY;
+    }, { passive: true });
+  }
+</script>

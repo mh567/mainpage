@@ -15,6 +15,8 @@ type MediaFile = {
   format: 'jpeg' | 'mp4' | 'original' | 'webp';
   bytes?: { start: number; end: number };
   draftOnly?: boolean;
+  preview?: number;
+  jpegFile?: string;
 };
 
 export const getStaticPaths = (async () => {
@@ -22,7 +24,7 @@ export const getStaticPaths = (async () => {
   const assets = new Map<string, MediaFile>();
   for (const note of notes) {
     for (const src of note.data.images) {
-      const { image, motion, range, thumbnail } = await noteMediaForBuild(src);
+      const { image, motion, range, thumbnail, info } = await noteMediaForBuild(src);
       const name = src.split('/').at(-1)!;
       const directory = src.startsWith('/media/') ? NOTE_MEDIA_SOURCE : 'public/uploads';
       const source = join(directory, name);
@@ -41,6 +43,16 @@ export const getStaticPaths = (async () => {
             format: isHeic(name) ? 'jpeg' : 'original',
             bytes: range && { start: 0, end: range.stillEnd },
             draftOnly: note.data.draft,
+          });
+        }
+      }
+      if (!note.data.draft && info) {
+        for (const { size, file } of info.previews) {
+          assets.set(file, {
+            source, preview: size,
+            format: isHeic(name) ? 'jpeg' : 'original',
+            jpegFile: isHeic(name) ? image.slice('/media/'.length) : undefined,
+            bytes: range && { start: 0, end: range.stillEnd },
           });
         }
       }
@@ -68,16 +80,44 @@ const imageTypes: Record<string, string> = {
   svg: 'image/svg+xml',
 };
 
+// The original and its two previews are emitted together. Keep at most one JPEG.
+let lastJPEG: { source: string; data: Promise<ArrayBuffer> } | undefined;
+async function jpeg(media: MediaFile, file: string) {
+  if (import.meta.env.DEV || lastJPEG?.source !== media.source) {
+    const response = process.env.MEDIA_BUILD && !media.draftOnly
+      ? publishedMedia(file, media.source, () => renderMedia(media))
+      : renderMedia(media);
+    lastJPEG = { source: media.source, data: response.then(result => result.arrayBuffer()) };
+  }
+  return lastJPEG.data;
+}
+
 export const GET: APIRoute = async ({ props, params }) => {
   const media = props as MediaFile;
   try {
-    const native = media.format === 'mp4' || media.format === 'jpeg' ||
+    if (media.preview) {
+      const input = media.jpegFile
+        ? await jpeg(media, media.jpegFile)
+        : await (await renderMedia(media)).arrayBuffer();
+      const data = await sharp(Buffer.from(input)).autoOrient()
+        .resize({ width: media.preview, withoutEnlargement: true })
+        .webp({ quality: 82 }).toBuffer();
+      return new Response(new Uint8Array(data), { headers: { 'Content-Type': 'image/webp' } });
+    }
+    if (media.format === 'jpeg') {
+      return new Response(await jpeg(media, params.file!), { headers: { 'Content-Type': 'image/jpeg' } });
+    }
+    const native = media.format === 'mp4' ||
       (media.format === 'webp' && isHeic(media.source));
     if (process.env.MEDIA_BUILD && native && !media.draftOnly) {
       return await publishedMedia(params.file!, media.source, () => renderMedia(media));
     }
     return await renderMedia(media);
   } catch (error) {
+    if (media.preview) {
+      console.warn('预览生成失败，保留高清图入口', media.source, error);
+      return new Response(null, { status: 404 });
+    }
     if (!media.draftOnly) throw error;
     console.warn('无法生成草稿图片封面：' + media.source, error);
     return new Response(null, { status: 404 });

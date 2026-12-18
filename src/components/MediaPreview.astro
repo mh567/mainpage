@@ -1,6 +1,9 @@
 <dialog class="media-preview" id="media-preview" aria-label="图片预览">
   <div class="media-preview-panel">
     <form method="dialog">
+      <a class="full-image" target="_blank" rel="noopener">查看高清图 ↗</a>
+      <span class="image-state" role="status"></span>
+      <button type="button" class="retry-image" hidden>重试</button>
       <button class="media-preview-close" type="submit" aria-label="关闭图片预览" autofocus>×</button>
     </form>
     <div class="media-preview-photo">
@@ -23,6 +26,12 @@
   const status = dialog?.querySelector<HTMLElement>('.media-preview-status');
 
   if (dialog && image && motion && toggle && status) {
+    const full = dialog.querySelector<HTMLAnchorElement>('.full-image')!;
+    const message = dialog.querySelector<HTMLElement>('.image-state')!;
+    const retry = dialog.querySelector<HTMLButtonElement>('.retry-image')!;
+    let active: HTMLAnchorElement | undefined;
+    let pending: HTMLImageElement | undefined;
+    let timer: number;
     const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 
     motion.addEventListener('playing', () => {
@@ -35,13 +44,53 @@
     });
 
     toggle.addEventListener('click', () => {
-      if (motion.paused) {
-        // Keep the cover visible until the animation actually starts.
-        void motion.play().catch(() => {});
-      } else {
-        motion.pause();
-      }
+      const source = active?.dataset.motion;
+      if (!source) return;
+      if (!motion.paused) return motion.pause();
+      if (!motion.hasAttribute('src') || motion.error) motion.src = source;
+      status.hidden = true;
+      void motion.play().catch(error => {
+        if (dialog.open && error.name !== 'AbortError') status.hidden = false;
+      });
     });
+
+    function clearPreview() {
+      clearTimeout(timer);
+      pending?.removeAttribute('src');
+      pending?.remove();
+      pending = undefined;
+      message.textContent = '';
+      retry.hidden = true;
+    }
+
+    async function upgrade() {
+      if (!active || !image) return;
+      clearPreview();
+      const { small, large } = active.dataset;
+      const target = image.clientWidth * devicePixelRatio > 960 ? large ?? small : small;
+      if (!target && image.src === active.href) return;
+      const next = new Image();
+      pending = next;
+      next.alt = '';
+      next.className = 'preview-upgrade';
+      timer = window.setTimeout(() => { message.textContent = '加载中…'; }, 200);
+      next.src = target ?? active.href;
+      try {
+        await next.decode();
+        if (pending !== next) return;
+        image.after(next);
+        if (!reduceMotion.matches) next.animate([{ opacity: 0 }, { opacity: 1 }], 120);
+        message.textContent = '';
+      } catch {
+        if (pending !== next) return;
+        message.textContent = '预览加载失败';
+        retry.hidden = false;
+      } finally {
+        if (pending === next) clearTimeout(timer);
+      }
+    }
+
+    retry.addEventListener('click', upgrade);
 
     document.addEventListener('click', (event) => {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -50,16 +99,30 @@
       if (!link || typeof dialog.showModal !== 'function') return;
 
       event.preventDefault();
-      image.src = link.href;
-      image.alt = link.querySelector('img')?.alt ?? '';
-      const source = link.dataset.motion;
-      toggle.hidden = !source;
+      const thumb = link.querySelector('img');
+      active = link;
+      full.href = link.href;
+      image.src = thumb?.currentSrc || thumb?.src || link.href;
+      image.alt = thumb?.alt ?? '';
+      const width = thumb?.naturalWidth || Number(thumb?.getAttribute('width'));
+      const height = thumb?.naturalHeight || Number(thumb?.getAttribute('height'));
+      image.style.width = width && height ? 'min(1100px, calc(100vw - 46px), ' +
+        'calc((100dvh - 120px) * ' + (width / height) + '))' : '';
+      image.style.aspectRatio = width && height ? width + '/' + height : '';
+      toggle.hidden = !link.dataset.motion;
       status.hidden = true;
-
       dialog.showModal();
-      if (source) {
-        motion.src = source;
-        if (!reduceMotion.matches) void motion.play().catch(() => {});
+      void upgrade();
+      if (thumb && !reduceMotion.matches) {
+        const from = thumb.getBoundingClientRect();
+        const to = image.getBoundingClientRect();
+        if (to.width && to.height) {
+          const x = from.left + from.width / 2 - to.left - to.width / 2;
+          const y = from.top + from.height / 2 - to.top - to.height / 2;
+          dialog.animate([{ transform: 'translate(' + x + 'px,' + y + 'px) scale(' +
+            Math.min(from.width / to.width, from.height / to.height) + ')' },
+            { transform: 'none' }], { duration: 180, easing: 'ease-out' });
+        }
       }
     });
 
@@ -67,6 +130,9 @@
       if (event.target === dialog) dialog.close();
     });
     dialog.addEventListener('close', () => {
+      if (dialog.open) return;
+      clearPreview();
+      active = undefined;
       motion.pause();
       motion.classList.remove('is-playing');
       toggle.setAttribute('aria-pressed', 'false');
@@ -78,7 +144,7 @@
       if (!dialog.open || !motion.hasAttribute('src')) return;
       motion.classList.remove('is-playing');
       if (document.activeElement === toggle) dialog.querySelector<HTMLButtonElement>('.media-preview-close')?.focus();
-      toggle.hidden = true;
+      motion.removeAttribute('src');
       status.hidden = false;
     });
   }

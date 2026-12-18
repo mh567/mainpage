@@ -1,5 +1,6 @@
 ---
-import '../styles/global.css';
+import css from '../styles/global.css?inline';
+import stylesheet from '../styles/global.css?url';
 
 interface Props {
   title: string;
@@ -25,6 +26,9 @@ const image = shareImage && new URL(shareImage, canonical);
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content={projectPage ? 'light' : 'dark'} />
     <meta name="theme-color" content={projectPage ? '#f8f7f3' : '#0b1322'} />
+    {Astro.url.pathname === '/' ? <style is:inline set:html={css} /> : (
+      <link rel="stylesheet" href={stylesheet} />
+    )}
     <title>{title}</title>
     {description && <meta name="description" content={description} />}
     <link rel="canonical" href={canonical} />
